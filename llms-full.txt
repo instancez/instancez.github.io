@@ -103,6 +103,34 @@ inz serve --bundle s3://my-bucket/bundles/app.tar.gz --migrate --watch
 inz serve --bundle /path/to/bundle.tar.gz --migrate
 ```
 
+## inz gateway
+
+[Section titled “inz gateway”](#inz-gateway)
+
+Run the standalone realtime WebSocket gateway. It holds client sockets and forwards frames to an `inz serve` upstream. It needs no database and no YAML. `inz serve` and `inz dev` already run a gateway in process, so use this only for [separate gateway deployments](/build/realtime/#deploying-with-a-gateway).
+
+```plaintext
+inz gateway [flags]
+inz gateway secret --host <host>
+```
+
+| Flag              | Default                                 | Description                                 |
+| ----------------- | --------------------------------------- | ------------------------------------------- |
+| `--port`          | `4001`                                  | Listen port.                                |
+| `--upstream`      | —                                       | `inz serve` base URL, may contain `{host}`. |
+| `--advertise-url` | `http://<first non-loopback IP>:<port>` | URL serve uses to call back `/send`.        |
+| `--id`            | hostname                                | Replica id.                                 |
+
+Each flag has an environment variable, and `INSTANCEZ_GATEWAY_UPSTREAM` and `INSTANCEZ_GATEWAY_MASTER_SECRET` are required. The master secret is read only from the environment. See [Environment variables](/deploy/env-vars/#realtime-gateway).
+
+SIGTERM drains sockets gracefully. A second SIGTERM closes the rest at once.
+
+`inz gateway secret --host <host>` prints the value to set as `INSTANCEZ_REALTIME_GATEWAY_SECRET` on the serve instance for that host. It reads `INSTANCEZ_GATEWAY_MASTER_SECRET`.
+
+```bash
+INSTANCEZ_GATEWAY_MASTER_SECRET=s3cret inz gateway secret --host api.example.com
+```
+
 ## inz validate
 
 [Section titled “inz validate”](#inz-validate)
@@ -246,6 +274,10 @@ The dashboard’s Advisor page, under Security in the sidebar, runs the same sca
 | `cors-null-origin`             | medium            | `null` in `server.cors.origins`.                                                                                                                                                                                                                                                                         |
 | `unknown-key`                  | medium            | A key that is not a known setting (usually a typo), so it has no effect.                                                                                                                                                                                                                                 |
 | `max-limit-disabled`           | medium            | `server.max_limit: -1` (no row limit).                                                                                                                                                                                                                                                                   |
+| `realtime-no-pk`               | medium            | `realtime` on a table without a primary key.                                                                                                                                                                                                                                                             |
+| `realtime-rls-disabled`        | high              | `realtime` on a table with RLS off, so every client receives every row.                                                                                                                                                                                                                                  |
+| `realtime-old-full-rls`        | low               | `old: full` on an RLS table; DELETE events are still trimmed to the primary key.                                                                                                                                                                                                                         |
+| `realtime-policy-always-true`  | high              | A `realtime.policies` entry whose `using` or `with_check` is always true.                                                                                                                                                                                                                                |
 
 Sign-in rules (`bucket-authed-write`, `policy-authed-read-sensitive`) read expressions with a small tokenizer, not a SQL parser. They skip string literals, quoted identifiers and comments. Known limits (most err toward not flagging):
 
@@ -341,7 +373,7 @@ inz cloud deploy --yes             # skip the confirmation prompt (e.g. in CI)
 
 [Section titled “inz doctor”](#inz-doctor)
 
-Run preflight checks for `inz dev`: config validity, the superuser database DSN, and Postgres role layout.
+Run preflight checks for `inz dev`: config validity, the superuser database DSN, Postgres role layout, and the realtime gateway setup (it fails when several in-process gateways are live without a shared `INSTANCEZ_REALTIME_GATEWAY_SECRET`).
 
 Database checks are skipped when no DSN is set (a missing or unreachable database is reported once), and the DSN hint suggests `inz dev --embedded-pg`, which needs none.
 
@@ -776,10 +808,65 @@ RLS is the only authorization layer. Declare policies here; instancez creates th
 | `rls[].type`       | `string`   | `permissive` | `permissive` or `restrictive`.                                                                                                                                                                                                                            |
 | `rls[].owner`      | `string`   | —            | Shorthand for `<column> = auth.uid()` in `using` and `with_check` (whichever the operations read). `operations` defaults to all four. The column must be `uuid`. Cannot be combined with `using`/`with_check`. A dashboard save writes the expanded form. |
 
+### tables.\<name>.realtime
+
+[Section titled “tables.\<name>.realtime”](#tablesnamerealtime)
+
+Emit change events for the table over [Realtime](/build/realtime/).
+
+```yaml
+tables:
+  messages:
+    realtime: true        # primary key only in old values
+  orders:
+    realtime:
+      old: full           # full old row on UPDATE
+```
+
+| Key            | Type             | Default | Description                                                                        |
+| -------------- | ---------------- | ------- | ---------------------------------------------------------------------------------- |
+| `realtime`     | `boolean` or map | off     | `true` enables it. `false` disables it.                                            |
+| `realtime.old` | `string`         | `pk`    | `pk` or `full`. DELETE events on RLS tables carry only the primary key either way. |
+
 Useful SQL helpers available in RLS expressions:
 
 * `auth.uid()` — UUID of the authenticated user (`null` for anonymous).
 * `auth.is_authenticated()` — true when the request carries a valid user JWT.
+
+## realtime
+
+[Section titled “realtime”](#realtime)
+
+Settings for [Realtime](/build/realtime/). Policy examples are in [Private channels](/build/realtime/#public-and-private-channels). Every key is optional. With no block, public broadcast and presence work, no table emits changes, and private channels are denied.
+
+```yaml
+realtime:
+  public_channels: true
+  limits:
+    messages_per_second: 100
+    max_payload: 3000KB
+    channels_per_connection: 100
+    max_connections: 200
+    max_changes_per_tx: 1000
+  policies: []   # see the Realtime guide for examples
+```
+
+| Key                                       | Type       | Default                 | Description                                                                         |
+| ----------------------------------------- | ---------- | ----------------------- | ----------------------------------------------------------------------------------- |
+| `realtime.public_channels`                | `boolean`  | `true`                  | `false` refuses joins and REST sends to public channels.                            |
+| `realtime.limits.messages_per_second`     | `integer`  | `100`                   | REST broadcast rate.                                                                |
+| `realtime.limits.max_payload`             | `string`   | `3000KB`                | Largest message, 1B to 16MB.                                                        |
+| `realtime.limits.channels_per_connection` | `integer`  | `100`                   | Channels one socket may join.                                                       |
+| `realtime.limits.max_connections`         | `integer`  | `200`                   | Open sockets per project.                                                           |
+| `realtime.limits.max_changes_per_tx`      | `integer`  | `1000`                  | Above this, a transaction sends one `TooManyChanges` message instead of row events. |
+| `realtime.policies`                       | `list`     | `[]`                    | Access rules for private channels.                                                  |
+| `realtime.policies[].operations`          | `string[]` | required                | `select` (receive) and `insert` (send or track).                                    |
+| `realtime.policies[].extensions`          | `string[]` | `[broadcast, presence]` | Also `persistence`, valid only on `insert`.                                         |
+| `realtime.policies[].using`               | `string`   |                         | Required for `select`.                                                              |
+| `realtime.policies[].with_check`          | `string`   |                         | Required for `insert`.                                                              |
+| `realtime.policies[].type`                | `string`   | `permissive`            | `permissive` or `restrictive`.                                                      |
+
+Operators can lower the limits with `INSTANCEZ_REALTIME_CAP_*` variables. The `realtime` schema is reserved.
 
 ## storage
 
@@ -1165,6 +1252,26 @@ With `security: definer`, set `search_path` (`""` plus schema-qualified names is
 | `work_mem`                          | kB, or a number with `kB`, `MB`, `GB` or `TB`, from 64kB to 2147483647 kB (under 2TB).                                 |
 
 Values outside those ranges fail `inz validate`.
+
+## Realtime from SQL
+
+[Section titled “Realtime from SQL”](#realtime-from-sql)
+
+RPC bodies can push [Realtime](/build/realtime/) messages with `realtime.send(payload jsonb, event text, topic text, private boolean default true)`. For binary payloads use `realtime.send_binary(payload bytea, event, topic, private)`. There is no `send(bytea)` overload.
+
+```yaml
+rpc:
+  announce:
+    auth_required: true
+    language: sql
+    args:
+      - { name: p_room, type: uuid, required: true }
+      - { name: p_text, type: text, required: true }
+    returns: { type: void }
+    body: "SELECT realtime.send(jsonb_build_object('text', p_text), 'announcement', 'room:' || p_room::text, true)"
+```
+
+The message is delivered when the transaction commits. A private message the caller is not allowed to insert is dropped with a warning and the call still succeeds. Other errors fail the call. `realtime.broadcast_changes(...)` is also available.
 
 ## Policies that call an RPC
 
@@ -2326,6 +2433,353 @@ Database errors use PostgREST’s status mapping. Not-null, check and invalid-in
 * [Auth](/instancez/build/auth/) — configure authentication and JWT handling
 * [RPC reference](/instancez/api-reference/rpc/) — call Postgres functions over HTTP
 
+# Realtime
+
+> Live database changes, broadcast messages and presence over WebSocket, with the unmodified supabase-js client.
+
+Realtime works with `supabase.channel()` and needs no extra service. `inz serve` and `inz dev` run a WebSocket gateway in the same process at `/realtime/v1/websocket`.
+
+Three features share one channel API:
+
+* **Postgres changes**: INSERT, UPDATE and DELETE events for tables you mark `realtime`.
+* **Broadcast**: messages between clients, from the server over REST, or from SQL. Messages can be stored and replayed.
+* **Presence**: who is online, with a small piece of state per client.
+
+The [realtime-chat template](https://github.com/instancez/instancez/tree/main/pkg/templates/catalog/realtime-chat) uses all three. Start it with `inz init --template realtime-chat`. In the template, every signed-in user can see and join every room.
+
+## Postgres changes
+
+[Section titled “Postgres changes”](#postgres-changes)
+
+Turn it on per table:
+
+```yaml
+tables:
+  messages:
+    rls_enabled: true
+    realtime: true
+    fields:
+      - { name: id, type: bigserial, primary_key: true }
+      - { name: room_id, type: uuid, required: true }
+      - { name: body, type: text, required: true }
+    rls:
+      - operations: [select]
+        using: "auth.is_authenticated()"
+```
+
+Subscribe with supabase-js:
+
+```js
+supabase
+  .channel('room-1')
+  .on(
+    'postgres_changes',
+    { event: 'INSERT', schema: 'public', table: 'messages', filter: `room_id=eq.${roomId}` },
+    (payload) => console.log(payload.new),
+  )
+  .subscribe()
+```
+
+Each event is checked against the subscriber’s RLS policies, so a client only receives rows it could `select`. Keep `rls_enabled: true` on every realtime table. `inz vet` flags a realtime table with RLS off, because every client would receive every row.
+
+### Old values
+
+[Section titled “Old values”](#old-values)
+
+An UPDATE event carries `old` with only the primary key by default. To send the full old row, set `old: full`:
+
+```yaml
+tables:
+  orders:
+    rls_enabled: true
+    realtime:
+      old: full
+```
+
+DELETE events on tables with RLS always carry only the primary key in `old`, even with `old: full`. The row is gone, so instancez cannot check the policy against it.
+
+### Filters
+
+[Section titled “Filters”](#filters)
+
+`filter` takes one or more conditions joined by `,` (AND). Each has the form `column=op.value`, with `not.` allowed before the operator.
+
+| Operator                 | Meaning                                         |
+| ------------------------ | ----------------------------------------------- |
+| `eq`, `neq`              | Equal, not equal                                |
+| `lt`, `lte`, `gt`, `gte` | Comparison                                      |
+| `in`                     | One of a list: `status=in.(open,paid)`          |
+| `like`, `ilike`          | Pattern with `%` and `_`, case sensitive or not |
+| `match`, `imatch`        | Regular expression, case sensitive or not       |
+| `is`                     | `null`, `not_null`, `true`, `false`, `unknown`  |
+| `isdistinct`             | Not equal, treating NULL as a value             |
+
+Details that differ from Postgres:
+
+* Filters run in instancez, not in Postgres. Text ordering (`lt`, `gt`) compares bytes, like the C collation.
+* `match` and `imatch` use Go RE2 syntax. Backreferences and lookarounds are rejected at join.
+* A DELETE filter only sees the columns that `old` carries, which is the primary key unless `old: full`. On tables with RLS it only ever sees the primary key.
+* On `json`, `jsonb` and array columns only `eq`, `neq` and `is` are accepted. `lt`, `lte`, `gt`, `gte`, `in` and `isdistinct` are rejected at join.
+* A filter string is capped at 8192 bytes.
+* Timestamp values (`timestamp`, `timestamptz`, `date` columns) accept RFC 3339, the same with a space instead of `T`, a bare `YYYY-MM-DD`, with or without fractional seconds and a zone, plus `infinity` and `-infinity`.
+* An UPDATE is matched on the new row. A row that moves out of a filter emits nothing.
+
+### Tables without a primary key
+
+[Section titled “Tables without a primary key”](#tables-without-a-primary-key)
+
+A table without a primary key still emits events, but INSERT and UPDATE carry only `schema`, `table`, `type` and `errors: ["Error 400: Bad Request, no primary key"]`, with no row data. Give realtime tables a primary key. `inz vet` warns with `realtime-no-pk`.
+
+### Too many changes
+
+[Section titled “Too many changes”](#too-many-changes)
+
+A transaction with more than `realtime.limits.max_changes_per_tx` changes (default 1000) sends no row events. Subscribers get one `system` message instead. Refetch when you see it:
+
+```js
+channel.on('system', {}, (msg) => {
+  if (msg.extension === 'postgres_changes' && msg.status === 'error' && msg.message.startsWith('TooManyChanges')) {
+    refetch()
+  }
+})
+```
+
+### What is captured
+
+[Section titled “What is captured”](#what-is-captured)
+
+Only writes made through `inz serve` or `inz dev` emit events: the REST API, `rpc`, code functions and `realtime.send` from SQL they run. An `rpc` call is captured only when some table has `realtime` on or the rpc body contains `realtime.`. An rpc that reaches `realtime.send` only through another function or a trigger, with no realtime table, stores the message but does not push it. A `GET` rpc is never captured. Writes that skip it, such as `psql` or another tool connected to the database, emit nothing. TRUNCATE emits nothing.
+
+Events from one transaction arrive in write order, with one exception: broadcasts sent with `realtime.send` are delivered before the transaction’s table changes, whatever order they were written in. Transactions whose first change is on the same table arrive in commit-enqueue order, and so do broadcast-only transactions to the same first topic (see Dispatch). A transaction that touches several tables or topics is ordered only by its first one, so its later changes can interleave with other transactions. A broadcast-only transaction can overtake an earlier table change on another shard. Otherwise there is no order.
+
+### Dispatch
+
+[Section titled “Dispatch”](#dispatch)
+
+By default `inz serve` delivers changes after the HTTP response, so a write does not wait for subscribers. Jobs are sharded across up to 4 workers by the first change in the transaction: its table, or its first topic for a broadcast-only transaction. Jobs with the same first key are delivered in the order they were enqueued. REST `/api/broadcast` skips the queue and sends immediately, so it can overtake changes still queued.
+
+* **Full queue:** a write waits up to `INSTANCEZ_REALTIME_DISPATCH_TIMEOUT` for room, then its changes are dropped and `instancez_realtime_dispatch_dropped_total` counts it. A warning logs at most once a minute.
+* **Memory:** at most `INSTANCEZ_REALTIME_DISPATCH_QUEUE` x `max_changes_per_tx` captured rows wait in memory.
+* **Shutdown:** queued deliveries drain before the process exits, within the shutdown deadline. A write that arrives after the queue closes is delivered inline, so it can reach subscribers before older queued changes to the same table.
+* **Lambda:** dispatch is synchronous, because the process freezes after the response. Set `INSTANCEZ_REALTIME_DISPATCH_MODE=sync` anywhere else to get the same.
+
+A table with `realtime` on adds a row-level UPDATE trigger. Expect about 10 to 12 percent extra time on very large bulk updates. Tables without `realtime` pay nothing.
+
+## Broadcast
+
+[Section titled “Broadcast”](#broadcast)
+
+Broadcast sends a message to every client on a topic. Use it for typing indicators, cursors and notifications.
+
+```js
+const channel = supabase.channel('room:1', { config: { broadcast: { self: false, ack: true } } })
+
+
+channel.on('broadcast', { event: 'typing' }, ({ payload }) => console.log(payload.user))
+await channel.subscribe()
+await channel.send({ type: 'broadcast', event: 'typing', payload: { user: 'ada' } })
+```
+
+* `self: true` sends the message back to the sender too. The default is `false`.
+* `ack: true` makes `send` wait for the server to accept the message.
+* Binary payloads work with realtime-js on the WebSocket and with `Content-Type: application/octet-stream` over REST.
+
+### Public and private channels
+
+[Section titled “Public and private channels”](#public-and-private-channels)
+
+Channels are public by default: any client with the publishable key can join, send and receive. For access control, join with `private: true`:
+
+```js
+supabase.channel('room:1', { config: { private: true } })
+```
+
+A private channel is checked against `realtime.policies` at join and again when the token refreshes. With no policy, private joins are denied. Set `public_channels: false` to refuse public channels entirely.
+
+```yaml
+realtime:
+  public_channels: true
+  policies:
+    - operations: [select]
+      extensions: [broadcast, presence]
+      using: "realtime.topic() like 'room:%' and auth.is_authenticated()"
+    - operations: [insert]
+      extensions: [broadcast, presence]
+      with_check: "realtime.topic() like 'room:%' and auth.is_authenticated()"
+```
+
+* `select` lets a client receive. `insert` lets it send or track.
+* `extensions` is a list of `broadcast`, `presence` and `persistence`. It defaults to `broadcast` and `presence`.
+* `persistence` is only valid on `insert`. It allows messages to be stored (see below).
+* Policies use `using` for `select` and `with_check` for `insert`, like table `rls:`. `realtime.topic()` is the channel name without the `realtime:` prefix.
+* Policies are plain RLS expressions, so `auth.uid()`, `auth.jwt()` and joins to your own tables work.
+
+When a join is refused for good, such as a policy denial or `public_channels: false`, the server sends the error and then `phx_close`, so the client stops retrying. Transient errors, such as an expired token at join, are retryable and supabase-js retries with the refreshed token.
+
+A client that passes the publishable key as its `access_token` is treated as `anon`. It is not an error.
+
+### Storing and replaying messages
+
+[Section titled “Storing and replaying messages”](#storing-and-replaying-messages)
+
+Stored messages live in `realtime.messages` in daily partitions. A message sent with `persist` expires after its ttl (72 hours at most) and is never replayed after that. A partition is dropped once it is entirely older than 72 hours, so rows can stay up to about a day longer. Messages from `realtime.send` have no ttl and replay until their partition is dropped. A private channel can replay them on join:
+
+```js
+supabase.channel('room:1', {
+  config: { private: true, broadcast: { replay: { since: Date.now() - 3600_000, limit: 50 } } },
+})
+```
+
+`since` is Unix milliseconds. `limit` is clamped to 1 to 100 and defaults to 25. Replay needs `select` permission for `broadcast`. Public channels cannot replay. Replayed messages arrive after the join reply and before live traffic, with `meta.replayed: true`.
+
+A message is stored when it is sent with `persist` on a private channel and the sender has an `insert` policy with the `persistence` extension. Without that permission it is still delivered, just not stored. The ttl is 1 to 259200 seconds (72 hours), the default.
+
+### REST
+
+[Section titled “REST”](#rest)
+
+Servers and clients that have not joined can send over HTTP. Both routes need the `apikey` header and accept an optional `Authorization: Bearer <token>`. Success is `202` with an empty body.
+
+```sh
+# One message to one topic, optionally stored
+curl -X POST "$URL/realtime/v1/api/broadcast/room%3A1/events/note?private=true&persist=true" \
+  -H "apikey: $KEY" -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{"text":"hello"}'
+
+
+# A batch
+curl -X POST "$URL/realtime/v1/api/broadcast" -H "apikey: $KEY" -H 'Content-Type: application/json' \
+  -d '{"messages":[{"topic":"room:1","event":"note","payload":{"text":"hello"},"private":false}]}'
+```
+
+Use `persist[ttl]=600` for a custom ttl. The batch route does not store messages.
+
+Errors: `401` bad key or token, `403` private message denied on the single route or a public message when `public_channels: false`, `422` bad shape or `Payload size exceeds tenant limit`, `429` rate limit. A private message that the sender may not write is dropped on the batch route, which still answers `202`.
+
+### From SQL
+
+[Section titled “From SQL”](#from-sql)
+
+Call these from `rpc` bodies and migrated SQL:
+
+```sql
+SELECT realtime.send(jsonb_build_object('text', 'hi'), 'note', 'room:1', true);
+SELECT realtime.send_binary('\xdeadbeef'::bytea, 'blob', 'room:1', true);
+```
+
+`realtime.broadcast_changes(topic_name, event_name, operation, table_name, table_schema, new, old, level default 'ROW')` is available for row triggers that publish changes as broadcast messages.
+
+`realtime.send` stores the message and delivers it when the surrounding transaction commits. A policy denial is swallowed with a warning, so the call never fails because of it. Every other error, including an empty topic or an event outside 1 to 255 bytes, fails the call. A message sent from a transaction that rolls back is never stored or delivered. Outside `inz serve`, the message is stored but not pushed live.
+
+## Presence
+
+[Section titled “Presence”](#presence)
+
+Presence shares small pieces of state, such as who is online.
+
+```js
+const channel = supabase.channel('room:1', { config: { presence: { key: user.id } } })
+
+
+channel
+  .on('presence', { event: 'sync' }, () => console.log(channel.presenceState()))
+  .subscribe(async (status) => {
+    if (status === 'SUBSCRIBED') await channel.track({ name: 'Ada', status: 'online' })
+  })
+```
+
+* **Key.** `presence.key` groups a user’s devices. When it is empty, the server picks a random one per connection. The key may be at most 1024 bytes.
+* **Devices.** Two sockets with the same key give one key with two entries in `presenceState()`. When one leaves, the other stays.
+* **Tracking.** Call `track` again to replace the state. `untrack` removes it.
+* **Private channels.** Receiving presence needs `select` with the `presence` extension. Tracking needs `insert` with it.
+* **Limits.** A channel allows 5 `track` or `untrack` calls per 30 seconds. The sixth closes the channel with a `Client presence rate limit exceeded` system error. A tracked payload larger than `max_payload` closes it with `Track message size exceeded`.
+
+Presence entries are removed:
+
+| Event                          | Leave is sent                                                                               |
+| ------------------------------ | ------------------------------------------------------------------------------------------- |
+| Client closes cleanly          | Immediately                                                                                 |
+| Client vanishes (network loss) | Within 60 seconds, the heartbeat timeout                                                    |
+| Gateway crashes                | In up to 45 seconds, when its lease expires (`INSTANCEZ_REALTIME_LEASE_TTL` plus one sweep) |
+| Gateway drains on SIGTERM      | Immediately                                                                                 |
+| Token expires                  | Immediately, the channel is closed                                                          |
+
+## Limits and caps
+
+[Section titled “Limits and caps”](#limits-and-caps)
+
+Set limits under `realtime.limits`, all optional (see [config](/api-reference/config/#realtime)).
+
+| Limit                     | Default  | When exceeded                                                                           |
+| ------------------------- | -------- | --------------------------------------------------------------------------------------- |
+| `max_connections`         | 200      | New upgrades get `429 Too many connected users`.                                        |
+| `channels_per_connection` | 100      | The join fails with `ChannelRateLimitReached: Too many channels`.                       |
+| `messages_per_second`     | 100      | REST broadcast gets `429`. Not applied to WebSocket sends.                              |
+| `max_payload`             | `3000KB` | WebSocket: an `ack` reply with `payload_size_exceeded`, otherwise dropped. REST: `422`. |
+| `max_changes_per_tx`      | 1000     | One `TooManyChanges` system message instead of row events.                              |
+
+Fixed limits:
+
+* Each socket may send 100 broadcasts per second, with a burst of 1000. Extra frames wait their turn. With more than 2000 frames queued, the socket is closed.
+* Replay returns at most 100 messages.
+
+Operators can lower these for the whole deployment with `INSTANCEZ_REALTIME_CAP_MAX_CONNECTIONS`, `..._MESSAGES_PER_SECOND`, `..._MAX_PAYLOAD` and `..._CHANNELS_PER_CONNECTION`. The effective limit is the smaller of the YAML value and the cap. See [Environment variables](/deploy/env-vars/#realtime-serve).
+
+## Deploying with a gateway
+
+[Section titled “Deploying with a gateway”](#deploying-with-a-gateway)
+
+On one machine you configure nothing. Move to a separate gateway when serve cannot hold sockets (Lambda, Cloud Run with scale to zero) or when you want to scale sockets apart from the API.
+
+| Setup                        | Gateway                     | What to set                                                                                                                                                             |
+| ---------------------------- | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| One `inz serve`              | In process                  | Nothing.                                                                                                                                                                |
+| Several `inz serve` replicas | In process, one per replica | The same `INSTANCEZ_REALTIME_GATEWAY_SECRET` on every replica. Set `INSTANCEZ_REALTIME_ADVERTISE_URL` if replicas cannot reach each other on their detected address.    |
+| Separate gateway             | `inz gateway`               | On the gateway: `INSTANCEZ_GATEWAY_UPSTREAM` and `INSTANCEZ_GATEWAY_MASTER_SECRET`. On serve: `INSTANCEZ_REALTIME_GATEWAY_URL` and `INSTANCEZ_REALTIME_GATEWAY_SECRET`. |
+
+Serve state lives in Postgres, so any number of serve replicas works.
+
+For a separate gateway:
+
+```sh
+INSTANCEZ_GATEWAY_MASTER_SECRET=<master> inz gateway secret --host api.example.com
+```
+
+Set that output as `INSTANCEZ_REALTIME_GATEWAY_SECRET` on serve. Variables for both sides are in [Environment variables](/deploy/env-vars/#realtime-gateway).
+
+Route `/realtime/v1/websocket` on your public host to the gateway and everything else to serve. The gateway answers `/live` and `/ready`, and `/metrics` with the master secret as a bearer token. On SIGTERM it returns 503 on `/ready` and closes sockets gradually over `INSTANCEZ_GATEWAY_DRAIN_SECONDS`. Give pods a termination grace period longer than that.
+
+Fast-path broadcasts stay inside the gateway. Joins, presence and stored messages call serve. `inz doctor` reports a missing secret when several in-process gateways are live. See [Kubernetes](/deploy/kubernetes/#realtime-gateway) for the Helm chart.
+
+## Postgres requirements
+
+[Section titled “Postgres requirements”](#postgres-requirements)
+
+`realtime.gateways`, `realtime.subscriptions`, `realtime.bindings` and `realtime.presence` are UNLOGGED tables. `realtime.binding_gen` and `realtime.messages` are logged. There is no version floor beyond the documented Postgres 14 (`ALTER TABLE ... SET UNLOGGED` exists since 9.5).
+
+UNLOGGED tables are not written to the WAL, so they are not replicated:
+
+* They cannot be read on a hot standby, and logical replication skips them. Point serve at the primary.
+* They come back empty after a crash, an HA failover or promotion, a Neon compute restart (including scale to zero), a Cloud SQL HA failover and a backup restore.
+* After that, clients rejoin through lease reconciliation, within one lease renew (`INSTANCEZ_REALTIME_LEASE_TTL` divided by 3).
+* CockroachDB ignores UNLOGGED and keeps the tables durable. That works, without the WAL saving.
+* `pg_dump --no-unlogged-table-data` skips their rows. Nothing in them needs a backup.
+
+## Troubleshooting
+
+[Section titled “Troubleshooting”](#troubleshooting)
+
+* **A Node.js client never reconnects after an outage.** On some Node 22 releases (seen on 22.23.5), the built-in `WebSocket` reports `error` but never `close` when the upgrade fails, so supabase-js never schedules a reconnect. Upgrade to Node 22.24 or later.
+
+## Non-goals
+
+[Section titled “Non-goals”](#non-goals)
+
+* No CRDT presence across regions and no presence history.
+* API Gateway WebSockets cannot host the gateway, because they cannot echo Phoenix heartbeats.
+
+See [Supabase SDK compatibility](/supabase-compatibility/#realtime) for where behavior differs from Supabase Realtime.
+
 # RLS Policies
 
 > Row-level security is the only authorization layer in instancez. All access decisions are Postgres policies declared in instancez.yaml.
@@ -3401,6 +3855,7 @@ To manage instancez Cloud straight from Claude or Claude Code, without the CLI, 
 * The edit loop: `inz init`, edit `instancez.yaml`, `inz validate`, `inz dev`
 * Table syntax: fields, types, defaults, enums, foreign keys, indexes
 * RLS policies: the three roles, `auth.uid()` helpers, common patterns, and the `update` policy pitfall
+* Realtime: `realtime: true` on tables, `realtime.policies`, and supabase-js `channel()` usage
 * Auth, storage buckets, SQL `rpc:`, and Node.js `functions:` with the handler contract
 * Deploying with `inz bundle`, `inz serve`, and `inz cloud deploy`
 
@@ -3538,6 +3993,12 @@ See [`inz cloud site deploy`](/api-reference/cli/#inz-cloud-site-deploy) for the
 
 You can also manage Cloud projects and sites from Claude through the [MCP connector](/deploy/mcp/).
 
+## Realtime
+
+[Section titled “Realtime”](#realtime)
+
+On instancez Cloud the platform runs the gateway for you. Declare `realtime: true` on tables and `realtime.policies` in `instancez.yaml` and deploy as usual. Availability is rolling out, so check your project before you depend on it.
+
 ## Check status
 
 [Section titled “Check status”](#check-status)
@@ -3664,6 +4125,26 @@ docker run -d \
   ghcr.io/instancez/instancez:1.2.3 \
   inz serve --migrate
 ```
+
+## Realtime gateway
+
+[Section titled “Realtime gateway”](#realtime-gateway)
+
+`inz serve` already serves WebSockets at `/realtime/v1/websocket`, so one container needs nothing extra. To run sockets in their own container, start a second service from the same image. Its `command` is `["inz", "gateway"]`:
+
+```yaml
+  gateway:
+    image: ghcr.io/instancez/instancez:1.2.3
+    command: ["inz", "gateway"]
+    environment:
+      INSTANCEZ_GATEWAY_UPSTREAM: http://instancez:8080
+      INSTANCEZ_GATEWAY_MASTER_SECRET: ${GATEWAY_MASTER_SECRET}
+      INSTANCEZ_GATEWAY_SINGLE_HOST: localhost
+    ports:
+      - "4001:4001"
+```
+
+On the `instancez` service set `INSTANCEZ_REALTIME_GATEWAY_URL: http://gateway:4001` and `INSTANCEZ_REALTIME_GATEWAY_SECRET` to the output of `inz gateway secret --host localhost`. Send `/realtime/v1/websocket` to the gateway and the rest to serve. See [Realtime](/build/realtime/#deploying-with-a-gateway).
 
 ## Image tags
 
@@ -3836,6 +4317,68 @@ functions:
 
 Only variables matching the pattern `INSTANCEZ_ENV_*` are forwarded to function workers. They are never written to the worker process environment directly; they are passed via a secure in-memory channel. Set them in the host environment (or `.production.env`) and reference them with `${INSTANCEZ_ENV_YOUR_KEY}` in the YAML.
 
+## Realtime (serve)
+
+[Section titled “Realtime (serve)”](#realtime-serve)
+
+Read by `inz serve` and `inz dev`. See [Realtime](/build/realtime/) for how the pieces fit.
+
+| Variable                                         | Default                                 | Description                                                                                                                                                                                                |
+| ------------------------------------------------ | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `INSTANCEZ_REALTIME_ENABLED`                     | `true`                                  | `false` turns realtime off: every `/realtime/v1/*` route returns 404, writes capture nothing and no in-process gateway starts. The `realtime` schema is still migrated.                                    |
+| `INSTANCEZ_REALTIME_GATEWAY_URL`                 | —                                       | Declares that a remote `inz gateway` serves the sockets. This turns off the in-process gateway. serve never dials the URL. Required on Lambda.                                                             |
+| `INSTANCEZ_REALTIME_GATEWAY_SECRET`              | —                                       | This project’s secret for gateway calls. For a remote gateway, print it with `inz gateway secret --host <host>`. With several serve replicas and in-process gateways, set the same value on every replica. |
+| `INSTANCEZ_REALTIME_GATEWAY_SECRET_PREVIOUS`     | —                                       | Previous secret, still accepted while you rotate.                                                                                                                                                          |
+| `INSTANCEZ_REALTIME_ADVERTISE_URL`               | `http://<first non-loopback IP>:<port>` | URL other replicas use to reach this replica’s in-process gateway. Set it when replicas cannot reach each other on that address.                                                                           |
+| `INSTANCEZ_REALTIME_CAP_MAX_CONNECTIONS`         | unset                                   | Ceiling on `realtime.limits.max_connections`.                                                                                                                                                              |
+| `INSTANCEZ_REALTIME_CAP_MESSAGES_PER_SECOND`     | unset                                   | Ceiling on `realtime.limits.messages_per_second`.                                                                                                                                                          |
+| `INSTANCEZ_REALTIME_CAP_MAX_PAYLOAD`             | unset                                   | Ceiling on `realtime.limits.max_payload`, in bytes.                                                                                                                                                        |
+| `INSTANCEZ_REALTIME_CAP_CHANNELS_PER_CONNECTION` | unset                                   | Ceiling on `realtime.limits.channels_per_connection`.                                                                                                                                                      |
+| `INSTANCEZ_REALTIME_DB_POOL_MAX`                 | `8`                                     | Most database connections realtime holds per serve replica, on its own pool. Minimum 1. The pool opens on first use.                                                                                       |
+| `INSTANCEZ_REALTIME_DISPATCH_MODE`               | `async` (`sync` on Lambda)              | `async` delivers changes after the HTTP response. `sync` delivers before it. Lowercase only.                                                                                                               |
+| `INSTANCEZ_REALTIME_DISPATCH_QUEUE`              | `4096`                                  | Most change batches waiting for delivery per replica. Minimum 1.                                                                                                                                           |
+| `INSTANCEZ_REALTIME_DISPATCH_BATCH`              | `500`                                   | Most captured rows a worker folds into one delivery when changes queue up behind a busy one. Minimum 1. A policy error or timeout drops the whole merged batch, so set it to `1` to isolate deliveries.    |
+| `INSTANCEZ_REALTIME_DISPATCH_TIMEOUT`            | `3s`                                    | How long a write waits for a full queue, and how long one delivery may run, before it is dropped. Minimum `100ms`.                                                                                         |
+| `INSTANCEZ_REALTIME_LEASE_TTL`                   | `30s`                                   | How long a gateway’s lease lasts. Gateways renew every third of it. Sockets on a crashed gateway leave presence after about this plus one sweep. Minimum `16s`.                                            |
+| `INSTANCEZ_REALTIME_SWEEP_INTERVAL`              | `15s`                                   | How often each replica sweeps rows left by dead gateways (on Lambda: at most this often, during requests). Minimum `1s`.                                                                                   |
+| `INSTANCEZ_REALTIME_BINDING_CACHE_TTL`           | `5s`                                    | How long a replica caches a table’s change subscriptions between writes. Minimum `1ms`.                                                                                                                    |
+
+A cap lowers a YAML limit that is higher. `0` or unset means no cap. A value that is not a non-negative integer stops startup.
+
+The realtime tuning and cap variables and the `INSTANCEZ_GATEWAY_*` socket knobs are validated at startup, even when `INSTANCEZ_REALTIME_ENABLED=false`. `INSTANCEZ_REALTIME_GATEWAY_URL` and the gateway secret are only checked when realtime is enabled.
+
+### Connection math
+
+[Section titled “Connection math”](#connection-math)
+
+Each serve replica holds up to `database.pool.max` (default 20, lowered by `INSTANCEZ_DB_POOL_MAX`) plus `INSTANCEZ_REALTIME_DB_POOL_MAX` (default 8). The realtime pool is opened only when realtime is used and idle-closed after `database.pool.idle_timeout` when set, otherwise after pgx’s default of 30m. The owner pool adds up to 2 more, idle-closed after 10s. So N replicas hold up to N × 30 connections at the defaults. `inz gateway` holds none. If your host caps connections, budget both pools.
+
+## Realtime gateway
+
+[Section titled “Realtime gateway”](#realtime-gateway)
+
+Read by `inz gateway`. The gateway needs no database and no YAML.
+
+| Variable                                     | Flag equivalent   | Default                                 | Description                                                                                                                                                  |
+| -------------------------------------------- | ----------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `INSTANCEZ_GATEWAY_UPSTREAM`                 | `--upstream`      | required                                | `inz serve` base URL. May contain `{host}`, which is replaced by the client’s host.                                                                          |
+| `INSTANCEZ_GATEWAY_MASTER_SECRET`            | —                 | required                                | Master secret. Each project’s serve secret is derived from it and the host. Never a flag, so it stays out of `ps`.                                           |
+| `INSTANCEZ_GATEWAY_MASTER_SECRET_PREVIOUS`   | —                 | —                                       | Previous master secret, still accepted while you rotate.                                                                                                     |
+| `INSTANCEZ_GATEWAY_FORWARD_HOST`             | —                 | `false`                                 | `true` sends the client’s `Host` header to a fixed upstream. Needs an allowed-host list.                                                                     |
+| `INSTANCEZ_GATEWAY_ALLOWED_HOST_SUFFIXES`    | —                 | —                                       | Comma list such as `.example.com`. Required when the upstream has `{host}` or `INSTANCEZ_GATEWAY_FORWARD_HOST` is `true`.                                    |
+| `INSTANCEZ_GATEWAY_ALLOWED_HOSTS`            | —                 | —                                       | Comma list of exact extra hosts, for custom domains.                                                                                                         |
+| `INSTANCEZ_GATEWAY_SINGLE_HOST`              | —                 | —                                       | Accept only this host, with a fixed upstream.                                                                                                                |
+| `INSTANCEZ_GATEWAY_ADVERTISE_URL`            | `--advertise-url` | `http://<first non-loopback IP>:<port>` | URL serve uses to call back `/send`.                                                                                                                         |
+| `INSTANCEZ_GATEWAY_ID`                       | `--id`            | hostname                                | Replica id. Use the pod name.                                                                                                                                |
+| `INSTANCEZ_GATEWAY_FORWARD_TIMEOUT`          | —                 | `30s`                                   | Time allowed for one forward to serve. Long enough for a cold start.                                                                                         |
+| `INSTANCEZ_GATEWAY_MAX_CONNECTIONS`          | —                 | `20000`                                 | Sockets per gateway process. Over it, upgrades get 503.                                                                                                      |
+| `INSTANCEZ_GATEWAY_MAX_CONNECTIONS_PER_HOST` | —                 | —                                       | Sockets per host on this process, on top of the project’s `max_connections`.                                                                                 |
+| `INSTANCEZ_GATEWAY_DRAIN_SECONDS`            | —                 | `60`                                    | On SIGTERM, sockets close spread over this many seconds.                                                                                                     |
+| `INSTANCEZ_GATEWAY_HEARTBEAT_TIMEOUT`        | —                 | `60s`                                   | Closes a socket with no client frame for this long. Min `30s`, since supabase-js heartbeats every 25s. Also applies to the gateway inside `inz serve`.       |
+| `INSTANCEZ_GATEWAY_IDLE_TIMEOUT`             | —                 | `10m`                                   | Closes a socket that has joined no channel for this long. Min `1s`. Also applies to the gateway inside `inz serve`.                                          |
+| `INSTANCEZ_GATEWAY_OUTBOUND_QUEUE`           | —                 | `1024`                                  | Frames queued per socket before a slow consumer is closed. Min `16`. Memory is used only as the queue fills. Also applies to the gateway inside `inz serve`. |
+| `PORT`                                       | `--port`          | `4001`                                  | Listen port for WebSockets, `/send`, `/metrics`, `/live` and `/ready`.                                                                                       |
+
 ## Migrations
 
 [Section titled “Migrations”](#migrations)
@@ -3991,6 +4534,33 @@ ingress:
       secretName: instancez-tls
 ```
 
+## Realtime gateway
+
+[Section titled “Realtime gateway”](#realtime-gateway)
+
+By default the serve pods hold the WebSockets. To run them in a separate Deployment, enable the gateway. Create a Secret with `masterSecret` and `serveSecret`, where `serveSecret` is the output of `inz gateway secret --host <ingress.host>`:
+
+```bash
+kubectl create secret generic instancez-realtime \
+  --from-literal=masterSecret="$MASTER" \
+  --from-literal=serveSecret="$(INSTANCEZ_GATEWAY_MASTER_SECRET=$MASTER inz gateway secret --host instancez.example.com)"
+```
+
+```yaml
+realtime:
+  gateway:
+    enabled: true
+    replicas: 2
+    secretRef: instancez-realtime
+ingress:
+  enabled: true
+  host: instancez.example.com
+```
+
+The chart adds a gateway Deployment that runs `inz gateway` with a `/ready` probe and a 90 second termination grace period, plus a Service. The ingress sends `/realtime/v1/websocket` to it. `ingress.host` and `secretRef` are required. Set `realtime.enabled: false` to turn realtime off.
+
+Tune the sockets with `realtime.gateway.env`, for example `INSTANCEZ_GATEWAY_HEARTBEAT_TIMEOUT: "60s"`, `INSTANCEZ_GATEWAY_IDLE_TIMEOUT: "10m"` and `INSTANCEZ_GATEWAY_OUTBOUND_QUEUE: "1024"`.
+
 ## Upgrading
 
 [Section titled “Upgrading”](#upgrading)
@@ -4120,6 +4690,23 @@ Set these on the Lambda function:
 | `INSTANCEZ_BUNDLE`             | No       | Use instead of `INSTANCEZ_CONFIG` when you have code functions. Points at an archive built by `inz bundle --output s3://bucket/key` that packages `instancez.yaml` and `functions/` together, so function source actually reaches the Lambda instance. |
 
 See [Environment Variables](/instancez/deploy/env-vars/) for the full reference.
+
+## Realtime
+
+[Section titled “Realtime”](#realtime)
+
+Lambda cannot hold WebSockets. Run [`inz gateway`](/build/realtime/#deploying-with-a-gateway) on an always-on host such as ECS Fargate behind an ALB, and set on the function:
+
+| Variable                            | Description                                               |
+| ----------------------------------- | --------------------------------------------------------- |
+| `INSTANCEZ_REALTIME_GATEWAY_URL`    | The gateway’s public URL. Required when realtime is used. |
+| `INSTANCEZ_REALTIME_GATEWAY_SECRET` | Output of `inz gateway secret --host <host>`.             |
+
+Lease calls invoke the function every `INSTANCEZ_REALTIME_LEASE_TTL / 3` (10s by default) per project with open sockets. Set `INSTANCEZ_REALTIME_LEASE_TTL=60s` to halve that.
+
+Realtime dispatch is synchronous on Lambda (`INSTANCEZ_REALTIME_DISPATCH_MODE=sync` by default), because the process freezes after the response.
+
+Each forwarded frame that needs serve is one invocation. Heartbeats and fast-path broadcasts cost none. API Gateway WebSockets cannot host the gateway.
 
 ## Config from S3
 
@@ -4321,6 +4908,48 @@ Per-request logs carry the request’s `trace_id` and `span_id`, so a log lines 
 * **S3** — outbound calls to the storage API.
 * **Function invocations** — the call from the Go runtime to the Node worker process. instancez injects a `traceparent` header into that call, so the trace context reaches the worker even though nothing inside the worker uses it yet (see [Known gaps](#known-gaps)).
 
+### Realtime spans
+
+[Section titled “Realtime spans”](#realtime-spans)
+
+| Span                     | Kind     | Where                                                                     |
+| ------------------------ | -------- | ------------------------------------------------------------------------- |
+| `realtime.forward`       | client   | Gateway call to serve. Carries `traceparent`.                             |
+| `realtime.event <event>` | server   | Serve handling a forwarded frame.                                         |
+| `realtime.authorize`     | internal | Private join and token refresh.                                           |
+| `realtime.dispatch`      | internal | Child of the write request span: changes, subscribers, RLS checks, sends. |
+| `realtime.send`          | client   | Serve pushing to a gateway.                                               |
+| `realtime.lease`         | server   | Gateway lease renewal.                                                    |
+
+Spans carry the topic as `messaging.destination.name` where one applies. Heartbeats and fast-path broadcasts have no span. Payloads, tokens and keys are never recorded.
+
+### Realtime metrics
+
+[Section titled “Realtime metrics”](#realtime-metrics)
+
+`/metrics` on serve (admin key) and on the gateway (master secret as bearer token) includes these series. Labels are fixed sets. Topic, connection and user are never labels. `table` is bounded by your config.
+
+| Metric                                            | Type    | Labels                                 |
+| ------------------------------------------------- | ------- | -------------------------------------- |
+| `instancez_realtime_connections`                  | gauge   |                                        |
+| `instancez_realtime_channels`                     | gauge   | `type` (`public`, `private`)           |
+| `instancez_realtime_disconnects_total`            | counter | `reason`                               |
+| `instancez_realtime_joins_total`                  | counter | `result`                               |
+| `instancez_realtime_messages_total`               | counter | `direction`, `type`                    |
+| `instancez_realtime_bytes_total`                  | counter | `direction`                            |
+| `instancez_realtime_messages_dropped_total`       | counter | `reason`                               |
+| `instancez_realtime_broadcasts_total`             | counter | `path` (`fast`, `serve`, `rest`, `db`) |
+| `instancez_realtime_changes_total`                | counter | `table`, `type`                        |
+| `instancez_realtime_dispatch_duration_seconds`    | summary |                                        |
+| `instancez_realtime_dispatch_dropped_total`       | counter |                                        |
+| `instancez_realtime_dispatch_queued`              | gauge   |                                        |
+| `instancez_realtime_forward_duration_seconds`     | summary | `result`                               |
+| `instancez_realtime_rls_checks_total`             | counter | `result`                               |
+| `instancez_realtime_rate_limited_total`           | counter | `kind`                                 |
+| `instancez_realtime_send_errors_total`            | counter | `reason`                               |
+| `instancez_realtime_gateway_leases_expired_total` | counter |                                        |
+| `instancez_realtime_drain_errors_total`           | counter |                                        |
+
 ## SDK environment knobs
 
 [Section titled “SDK environment knobs”](#sdk-environment-knobs)
@@ -4420,6 +5049,12 @@ inz serve --migrate
 `--migrate` applies pending schema migrations on startup. Drop it if you manage migrations separately. The server listens on port 8080 by default; set `INSTANCEZ_PORT` or `--port` to change it.
 
 On startup, `inz serve` logs a JSON stream to stdout. The server is ready when you see `"listening"`.
+
+## Realtime
+
+[Section titled “Realtime”](#realtime)
+
+`inz serve` serves WebSockets at `/realtime/v1/websocket` with no setup, so proxy that path with WebSocket upgrade enabled. For several replicas or a separate gateway, see [Realtime](/build/realtime/#deploying-with-a-gateway). Realtime state tables are UNLOGGED, see [Postgres requirements](/build/realtime/#postgres-requirements).
 
 ## Health checks
 
@@ -5055,6 +5690,117 @@ await supabase
 * Add `types: [video/*]` to the bucket to accept video uploads
 * See [Storage](/instancez/build/storage/) for the full bucket and provider reference
 
+# Realtime Chat
+
+> Live messages, typing indicators and who's online with unmodified supabase-js.
+
+Chat rooms where new messages stream in through `postgres_changes`, typing goes over broadcast, and presence shows who is online. Everything runs on private channels guarded by `realtime.policies`. Start it with `inz init --template realtime-chat`.
+
+## instancez.yaml
+
+[Section titled “instancez.yaml”](#instancezyaml)
+
+```yaml
+version: 1
+tables:
+  rooms:
+    rls_enabled: true
+    fields:
+      - { name: id, type: uuid, primary_key: true, default: uuid_v7() }
+      - { name: name, type: text, required: true }
+      - { name: created_by, type: uuid, required: true, default: auth.uid(), foreign_key: { references: auth.users.id, on_delete: cascade } }
+    rls:
+      - operations: [select]
+        using: "auth.is_authenticated()"
+      - operations: [insert]
+        with_check: "created_by = auth.uid()"
+  messages:
+    rls_enabled: true
+    realtime: true
+    fields:
+      - { name: id, type: bigserial, primary_key: true }
+      - { name: room_id, type: uuid, required: true, foreign_key: { references: rooms.id, on_delete: cascade } }
+      - { name: author_id, type: uuid, required: true, default: auth.uid(), foreign_key: { references: auth.users.id, on_delete: cascade } }
+      - { name: body, type: text, required: true }
+      - { name: created_at, type: timestamptz, required: true, default: now() }
+    rls:
+      - operations: [select]
+        using: "auth.is_authenticated()"
+      - operations: [insert]
+        with_check: "author_id = auth.uid()"
+      - operations: [delete]
+        using: "author_id = auth.uid()"
+rpc:
+  announce:
+    auth_required: true
+    language: sql
+    args:
+      - { name: p_room, type: uuid, required: true }
+      - { name: p_text, type: text, required: true }
+    returns: { type: void }
+    body: "SELECT realtime.send(jsonb_build_object('text', p_text), 'announcement', 'room:' || p_room::text, true)"
+realtime:
+  policies:
+    - operations: [select]
+      extensions: [broadcast, presence]
+      using: "realtime.topic() like 'room:%' and auth.is_authenticated()"
+    - operations: [insert]
+      extensions: [broadcast, presence]
+      with_check: "realtime.topic() like 'room:%' and auth.is_authenticated()"
+```
+
+## Client
+
+[Section titled “Client”](#client)
+
+```js
+import { createClient } from '@supabase/supabase-js'
+
+
+const supabase = createClient('http://localhost:8080', 'inz_publishable_...')
+await supabase.auth.signInWithPassword({ email, password })
+const { data: { user } } = await supabase.auth.getUser()
+
+
+const { data: room } = await supabase.from('rooms').insert({ name: 'general' }).select().single()
+
+
+const channel = supabase
+  .channel(`room:${room.id}`, { config: { private: true, presence: { key: user.id } } })
+  .on('postgres_changes',
+    { event: 'INSERT', schema: 'public', table: 'messages', filter: `room_id=eq.${room.id}` },
+    ({ new: msg }) => console.log('message', msg.body))
+  .on('broadcast', { event: 'typing' }, ({ payload }) => console.log('typing', payload.user))
+  .on('broadcast', { event: 'announcement' }, ({ payload }) => console.log('banner', payload.text))
+  .on('presence', { event: 'sync' }, () => console.log('online', Object.keys(channel.presenceState())))
+  .subscribe(async (status) => {
+    if (status === 'SUBSCRIBED') await channel.track({ name: user.email })
+  })
+
+
+await supabase.from('messages').insert({ room_id: room.id, body: 'hi' })
+await channel.send({ type: 'broadcast', event: 'typing', payload: { user: user.id } })
+await supabase.rpc('announce', { p_room: room.id, p_text: 'welcome' })
+```
+
+`announce` persists its message, so a client that joins later can fetch the recent ones:
+
+```js
+supabase.channel(`room:${room.id}`, {
+  config: { private: true, broadcast: { replay: { since: Date.now() - 60_000, limit: 25 } } },
+}).on('broadcast', { event: 'announcement' }, ({ payload, meta }) => console.log(payload.text, meta.replayed))
+  .subscribe()
+```
+
+## Notes
+
+[Section titled “Notes”](#notes)
+
+* `supabase.channel()` returns the existing channel when one with the same topic is open. Call `removeChannel` first if you need different options.
+* DELETE events on RLS tables carry only the primary key, so a filter on another column never matches them. Subscribe to DELETE without a filter.
+* Broadcast skips the sender. Set `config: { broadcast: { self: true } }` to receive your own messages.
+* An anonymous client cannot join `room:` channels, and RLS keeps message rows away from it.
+
 # Installation
 
 > Install the inz CLI on macOS, Linux, or Windows.
@@ -5304,7 +6050,41 @@ instancez implements the Supabase wire protocol. Any official Supabase SDK works
 | **Edge Functions — `supabase.functions.invoke()`** | ✅ Full                                 | Calls code functions at `/functions/v1/<name>`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | **RPC — `supabase.rpc()`**                         | ✅ Full                                 | Calls SQL functions declared under `rpc:` in `instancez.yaml`. setof results take filters, embeds and aggregates like tables.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | **Type generation — `supabase gen types`**         | ⚠️ TypeScript only, differences listed | `inz gen types` writes a `Database` type and `Constants` for `createClient<Database>()` from the yaml, with no database needed. See [TypeScript types](/build/types/).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| **Realtime — `supabase.channel()`**                | ❌ Not supported yet                    | instancez has no pub/sub listener. For event-driven patterns in the meantime, use a code function with Postgres LISTEN/NOTIFY or a webhook receiver.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| **Realtime — `supabase.channel()`**                | ⚠️ Supported, differences listed       | See the [Realtime](#realtime) matrix below.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+
+## Realtime
+
+[Section titled “Realtime”](#realtime)
+
+The harness runs supabase-js 2.120.0 against `inz serve` and `inz gateway`. See the [Realtime guide](/build/realtime/).
+
+| Feature                                             | Status        | Notes                                                                                                                                                                                                                                           |
+| --------------------------------------------------- | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `postgres_changes`                                  | ✅ Supported   | INSERT, UPDATE, DELETE, `*`, filters (`eq`, `neq`, `lt`, `lte`, `gt`, `gte`, `in`, `like`, `ilike`, `match`, `imatch`, `is`, `isdistinct`), `select` columns, RLS per subscriber. Turned on per table with `realtime: true`, not a publication. |
+| Broadcast over WebSocket                            | ✅ Supported   | `self`, `ack`, binary payloads, `persist`.                                                                                                                                                                                                      |
+| Broadcast over REST                                 | ✅ Supported   | `POST /realtime/v1/api/broadcast` and `.../broadcast/:topic/events/:event`, so `httpSend` works.                                                                                                                                                |
+| Persisted broadcast and replay                      | ✅ Supported   | `realtime.messages`, 72 hour retention, `config.broadcast.replay`.                                                                                                                                                                              |
+| Presence                                            | ✅ Supported   | `track`, `untrack`, `sync`, `join`, `leave`, several devices per key.                                                                                                                                                                           |
+| Private channels                                    | ✅ Supported   | Policies live in `realtime.policies`, not as SQL on `realtime.messages`.                                                                                                                                                                        |
+| `setAuth` token refresh                             | ✅ Supported   | Policies are re-checked on refresh.                                                                                                                                                                                                             |
+| `supabase_realtime` publication, `REPLICA IDENTITY` | ⚠️ Replaced   | Use `realtime: true` and `old: full`.                                                                                                                                                                                                           |
+| Writes outside `inz serve`                          | ❌ Not emitted | `psql` and other direct connections emit nothing.                                                                                                                                                                                               |
+
+Differences from Supabase Realtime:
+
+* Permanent join denials send `phx_close` after the error, so the client does not retry. Retryable errors, such as an expired token at join, do not.
+* A publishable key passed as `access_token` downgrades the connection to `anon`.
+* `messages_per_second` is applied to REST broadcast. WebSocket sends use a fixed per-socket limit of 100 per second with a burst of 1000, and the excess waits.
+* Events from separate transactions are not guaranteed to arrive in commit order.
+* Filters use Go RE2 for `match` and `imatch`, and compare text bytewise (C collation).
+* DELETE events on RLS tables carry only the primary key in `old`, and DELETE filters only see primary key columns. This holds with `old: full`.
+* Without `old: full`, a DELETE filter on a non-key column never matches.
+* `realtime.send` swallows only policy denials. Other errors fail the call. It also rejects an empty topic or an event outside 1 to 255 bytes.
+* Filters on `json`, `jsonb` and array columns support only `eq`, `neq` and `is`. A filter is capped at 8192 bytes.
+* An `rpc` write is captured only when some table has `realtime` on or the rpc body contains `realtime.`. `GET` rpc is never captured.
+* Binary sends from SQL use `realtime.send_binary(...)`, not an overload of `realtime.send`.
+* Gateway queue overflow closes the whole socket with code 1008, not just the channel. The client reconnects and rejoins.
+* A table with `realtime: true` costs about 10 to 12 percent on very large bulk UPDATEs, from the row-level trigger that gives exact old and new rows.
 
 ## Auth behavior differences from GoTrue
 
