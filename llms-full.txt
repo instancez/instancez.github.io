@@ -765,15 +765,15 @@ tables:
         primary_key: true
 ```
 
-To reference one column of a composite key from another table’s `foreign_key`, that column must be unique on its own: add a unique index on it (`indexes: [{columns: [serial], unique: true}]`). `unique: true` on an existing column adds no constraint. See [Schema](/instancez/build/schema/).
+To reference one column of a composite key from another table’s `foreign_key`, that column must be unique on its own: add a unique index on it (`indexes: [{columns: [serial], unique: true}]`). `unique: true` on an existing column adds no constraint. See [Schema](/build/schema/).
 
 ### tables.\<name>.rls_enabled
 
 [Section titled “tables.\<name>.rls_enabled”](#tablesnamerls_enabled)
 
-| Key           | Type      | Default                                              | Description                                                                                                                                                                                                                                       |
-| ------------- | --------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `rls_enabled` | `boolean` | inferred: `true` if `rls` has policies, else `false` | Turn row-level security on or off for the table. `true` with no policies denies `anon`/`authenticated` everything. `false` with policies is a validation error. Leaving it unset produces a validation warning. See [RLS](/instancez/build/rls/). |
+| Key           | Type      | Default                                              | Description                                                                                                                                                                                                                             |
+| ------------- | --------- | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `rls_enabled` | `boolean` | inferred: `true` if `rls` has policies, else `false` | Turn row-level security on or off for the table. `true` with no policies denies `anon`/`authenticated` everything. `false` with policies is a validation error. Leaving it unset produces a validation warning. See [RLS](/build/rls/). |
 
 ### tables.\<name>.timestamps
 
@@ -1114,7 +1114,7 @@ functions:
 
 > Call Postgres stored procedures at /rest/v1/rpc/<name>.
 
-`rpc:` declares Postgres stored procedures called via HTTP. This is distinct from `functions:`, which declares JavaScript [code functions](/instancez/build/functions/) served at `/functions/v1/<name>`.
+`rpc:` declares Postgres stored procedures called via HTTP. This is distinct from `functions:`, which declares JavaScript [code functions](/build/functions/) served at `/functions/v1/<name>`.
 
 ## Declaring
 
@@ -1489,7 +1489,7 @@ rls:
     using: "auth.is_authenticated()"
 ```
 
-See [RLS Policies](/instancez/build/rls/) for the full policy reference.
+See [RLS Policies](/build/rls/) for the full policy reference.
 
 ## Managing users in the dashboard
 
@@ -1508,9 +1508,9 @@ All operations go through the Supabase-compatible `/auth/v1/admin/users` endpoin
 
 [Section titled “What’s next”](#whats-next)
 
-* [RLS Policies](/instancez/build/rls/) — write access rules in SQL expressions
-* [Tables / Schema](/instancez/build/schema/) — declare tables and fields in YAML
-* [Storage](/instancez/build/storage/) — file uploads wired to the same JWT
+* [RLS Policies](/build/rls/) — write access rules in SQL expressions
+* [Tables / Schema](/build/schema/) — declare tables and fields in YAML
+* [Storage](/build/storage/) — file uploads wired to the same JWT
 
 # Code Functions
 
@@ -1796,9 +1796,9 @@ Unlike `/rest/v1`, `/auth/v1`, and `/storage/v1`, functions do **not** require t
 
 [Section titled “What’s next”](#whats-next)
 
-* [RLS](/instancez/build/rls/) — the policies `ctx.supabase` runs under
-* [Storage](/instancez/build/storage/) — upload/download from a function via `ctx.serviceClient`
-* [Deploy](/instancez/deploy/cloud/) — `inz cloud deploy` ships function source alongside your schema
+* [RLS](/build/rls/) — the policies `ctx.supabase` runs under
+* [Storage](/build/storage/) — upload/download from a function via `ctx.serviceClient`
+* [Deploy](/deploy/cloud/) — `inz cloud deploy` ships function source alongside your schema
 
 # Querying
 
@@ -2429,9 +2429,9 @@ Database errors use PostgREST’s status mapping. Not-null, check and invalid-in
 
 [Section titled “What’s next”](#whats-next)
 
-* [RLS](/instancez/build/rls/) — control access to rows with row-level security policies
-* [Auth](/instancez/build/auth/) — configure authentication and JWT handling
-* [RPC reference](/instancez/api-reference/rpc/) — call Postgres functions over HTTP
+* [RLS](/build/rls/) — control access to rows with row-level security policies
+* [Auth](/build/auth/) — configure authentication and JWT handling
+* [RPC reference](/api-reference/rpc/) — call Postgres functions over HTTP
 
 # Realtime
 
@@ -3016,16 +3016,16 @@ The Postgres role names default to the values in the table above, matching Supab
 
 The request pool logs in as the `authenticator` role, which is `NOINHERIT`. Without an explicit `SET LOCAL ROLE`, it carries no table privileges. Every request transaction starts by issuing `SET LOCAL ROLE` to the appropriate role, then runs the query, so the role is always correct for the lifetime of that transaction.
 
-Run `inz vet` to catch open policies and disabled RLS before you deploy. See [`inz vet`](/instancez/api-reference/cli/#inz-vet).
+Run `inz vet` to catch open policies and disabled RLS before you deploy. See [`inz vet`](/api-reference/cli/#inz-vet).
 
 ## What’s next
 
 [Section titled “What’s next”](#whats-next)
 
-* [Auth](/instancez/build/auth/) — how users sign up and get JWTs
-* [Tables / Schema](/instancez/build/schema/) — table and column definitions
-* [Storage](/instancez/build/storage/) — per-bucket RLS policies
-* [Querying](/instancez/build/querying/) — filtering and embedding from the client
+* [Auth](/build/auth/) — how users sign up and get JWTs
+* [Tables / Schema](/build/schema/) — table and column definitions
+* [Storage](/build/storage/) — per-bucket RLS policies
+* [Querying](/build/querying/) — filtering and embedding from the client
 
 # Tables / Schema
 
@@ -3346,8 +3346,8 @@ Renaming is the one schema change you have to declare. Everything else is inferr
 
 [Section titled “What’s next”](#whats-next)
 
-* [RLS](/instancez/build/rls/) — lock down table access with row-level security policies
-* [Auth](/instancez/build/auth/) — configure authentication, JWT expiry, and OAuth providers
+* [RLS](/build/rls/) — lock down table access with row-level security policies
+* [Auth](/build/auth/) — configure authentication, JWT expiry, and OAuth providers
 
 # SQL Editor
 
@@ -3393,8 +3393,8 @@ The `auth` and `storage` schemas are not write-protected in the SQL Editor, same
 
 [Section titled “What’s next”](#whats-next)
 
-* [RLS](/instancez/build/rls/) — the policies the SQL Editor bypasses
-* [Tables / Schema](/instancez/build/schema/) — the YAML source of truth the migrator reapplies
+* [RLS](/build/rls/) — the policies the SQL Editor bypasses
+* [Tables / Schema](/build/schema/) — the YAML source of truth the migrator reapplies
 
 # Storage
 
@@ -3443,9 +3443,24 @@ storage:
 | `types`    | list   | Allowed MIME types. Wildcards supported (`image/*`). Omit to allow all types.                                                                                                                                                                                                                                                                                             |
 | `rls`      | list   | RLS policies on `storage.objects`. Same syntax as table RLS.                                                                                                                                                                                                                                                                                                              |
 
-Buckets are managed exclusively through `instancez.yaml` — the migrator creates or updates them on boot.
+Buckets exist only in `instancez.yaml`. To add, change or delete a bucket, edit the file and deploy it. Deleting a bucket from the file does not delete its stored files.
 
-`storage.objects` is one table shared by every bucket, so a bucket’s policies are scoped to `bucket_id` under the hood. A restrictive policy (`type: restrictive`, see [RLS](/instancez/build/rls/)) only narrows access within its own bucket — it never affects other buckets’ rows.
+## Bucket operations
+
+[Section titled “Bucket operations”](#bucket-operations)
+
+| supabase-js call  | Supported | Behavior                                                                                              |
+| ----------------- | --------- | ----------------------------------------------------------------------------------------------------- |
+| `listBuckets()`   | Yes       | Lists every bucket in `instancez.yaml` to any signed-in user or the secret key.                       |
+| `getBucket(id)`   | Yes       | Returns `id`, `name` and `public`. An unknown bucket is an error.                                     |
+| `emptyBucket(id)` | Yes       | Removes the objects the caller’s `select` and `delete` policies allow. An unknown bucket is an error. |
+| `createBucket()`  | No        | Returns HTTP 400, code `not_supported`. Declare the bucket under `storage:`.                          |
+| `updateBucket()`  | No        | Returns HTTP 400, code `not_supported`. Change `public`, `max_size`, `types` or `rls` in the file.    |
+| `deleteBucket()`  | No        | Returns HTTP 400, code `not_supported`. Remove the bucket from the file.                              |
+
+All six need a user token or the secret key. The publishable key alone is refused. `created_at` and `updated_at` in bucket responses are the time of the request, not when the bucket was added.
+
+`storage.objects` is one table shared by every bucket, so a bucket’s policies are scoped to `bucket_id` under the hood. A restrictive policy (`type: restrictive`, see [RLS](/build/rls/)) only narrows access within its own bucket — it never affects other buckets’ rows.
 
 ## Using from a Supabase client
 
@@ -3688,8 +3703,8 @@ These serverless-compatible `/storage/<bucket>` endpoints run as the calling use
 
 [Section titled “What’s next”](#whats-next)
 
-* [RLS](/instancez/build/rls/) — write the policies that gate `storage.objects` access
-* [Functions](/instancez/build/functions/) — process uploads server-side with `ctx.serviceClient`
+* [RLS](/build/rls/) — write the policies that gate `storage.objects` access
+* [Functions](/build/functions/) — process uploads server-side with `ctx.serviceClient`
 
 # TypeScript Types
 
@@ -4103,7 +4118,7 @@ PUBLISHABLE_KEY=inz_publishable_your-key
 SECRET_KEY=inz_secret_your-key
 ```
 
-See [Environment Variables](/instancez/deploy/env-vars/) for the full variable reference.
+See [Environment Variables](/deploy/env-vars/) for the full variable reference.
 
 Start everything:
 
@@ -4159,7 +4174,7 @@ On the `instancez` service set `INSTANCEZ_REALTIME_GATEWAY_URL: http://gateway:4
 | `ghcr.io/instancez/instancez:1.2.3-lambda`     | Lambda-flavored image, also multi-arch                                          |
 | `ghcr.io/instancez/instancez:dev-<sha7>`       | Built from every push to `main`, not a release                                  |
 
-There is no `latest` tag — always pin to a version. For AWS Lambda, see the [Lambda deployment guide](/instancez/deploy/lambda/) — Lambda requires a single-arch image from a private ECR registry, so the multi-arch `-lambda` tag above cannot be used directly.
+There is no `latest` tag — always pin to a version. For AWS Lambda, see the [Lambda deployment guide](/deploy/lambda/) — Lambda requires a single-arch image from a private ECR registry, so the multi-arch `-lambda` tag above cannot be used directly.
 
 ## Health checks
 
@@ -4407,10 +4422,10 @@ See [Telemetry](/telemetry/) for what is collected.
 
 [Section titled “Cloud”](#cloud)
 
-| Variable              | Description                                                                                                                                                                                         |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `INSTANCEZ_CLOUD_API` | Overrides the cloud API base URL used by `inz cloud` commands. Defaults to `https://my.instancez.ai/api`.                                                                                           |
-| `INSTANCEZ_CLOUD_PAT` | Personal access token for `inz cloud` commands, read directly from the environment. Lets CI authenticate without a `~/.instancez/credentials` file — see [Cloud deploys](/instancez/deploy/cloud/). |
+| Variable              | Description                                                                                                                                                                               |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `INSTANCEZ_CLOUD_API` | Overrides the cloud API base URL used by `inz cloud` commands. Defaults to `https://my.instancez.ai/api`.                                                                                 |
+| `INSTANCEZ_CLOUD_PAT` | Personal access token for `inz cloud` commands, read directly from the environment. Lets CI authenticate without a `~/.instancez/credentials` file — see [Cloud deploys](/deploy/cloud/). |
 
 # Kubernetes
 
@@ -4494,7 +4509,7 @@ config: |
           primaryKey: true
 ```
 
-See [instancez.yaml reference](/instancez/api-reference/config/) for the full schema.
+See [instancez.yaml reference](/api-reference/config/) for the full schema.
 
 ## External Postgres
 
@@ -4661,7 +4676,7 @@ const { id, upload_url } = await fetch('/storage/avatars/sign', {
 await fetch(upload_url, { method: 'PUT', headers: { 'Content-Type': file.type }, body: file })
 ```
 
-Requests proxied through the function, including `supabase.storage.upload()`, are capped by Lambda’s 6 MB payload limit (about 4.5 MB of file after base64). This direct flow avoids that limit and keeps large uploads off the function entirely. See [Storage — Direct upload](/instancez/build/storage/) for the full endpoint spec.
+Requests proxied through the function, including `supabase.storage.upload()`, are capped by Lambda’s 6 MB payload limit (about 4.5 MB of file after base64). This direct flow avoids that limit and keeps large uploads off the function entirely. See [Storage — Direct upload](/build/storage/) for the full endpoint spec.
 
 ## Lambda configuration
 
@@ -4691,7 +4706,7 @@ Set these on the Lambda function:
 | `INSTANCEZ_CONFIG`             | No       | Config source; defaults to `instancez.yaml` in the working directory. Set to `s3://bucket/key` to load from S3 (see below). Use this only if you have no code functions — it ships the YAML but not function source.                                   |
 | `INSTANCEZ_BUNDLE`             | No       | Use instead of `INSTANCEZ_CONFIG` when you have code functions. Points at an archive built by `inz bundle --output s3://bucket/key` that packages `instancez.yaml` and `functions/` together, so function source actually reaches the Lambda instance. |
 
-See [Environment Variables](/instancez/deploy/env-vars/) for the full reference.
+See [Environment Variables](/deploy/env-vars/) for the full reference.
 
 ## Realtime
 
@@ -4784,6 +4799,8 @@ claude mcp add --transport http instancez https://my.instancez.ai/mcp
 Then run `/mcp` inside Claude Code and authenticate.
 
 To pin an organization, use `https://my.instancez.ai/mcp?org_id=<id>` as the URL.
+
+For a walkthrough with an example config, see [a backend with MCP for Claude Code](https://instancez.ai/blog/backend-with-mcp-for-claude-code/).
 
 ## Tools
 
@@ -5026,7 +5043,7 @@ INSTANCEZ_SECRET_KEY=inz_secret_your-key
 
 Roles (`instancez_owner`, `authenticator`, `anon`, `authenticated`, `service_role`) are provisioned automatically by instancez on first startup.
 
-See [Environment Variables](/instancez/deploy/env-vars/) for the full list of available variables.
+See [Environment Variables](/deploy/env-vars/) for the full list of available variables.
 
 ## Validate config
 
@@ -5529,7 +5546,7 @@ stripe listen --forward-to localhost:8080/functions/v1/stripe-webhook
 * Add a `fulfilled` step: a second function (or a dashboard action) that flips a `paid` order to `fulfilled` once it ships.
 * Handle `checkout.session.expired` to release abandoned `pending` orders.
 * Add an admin-only `insert`/`update` policy on `products` so a store owner can manage the catalog over the API.
-* See [Code Functions](/instancez/build/functions/) for the full `req` / `ctx` reference, including `req.rawBody`.
+* See [Code Functions](/build/functions/) for the full `req` / `ctx` reference, including `req.rawBody`.
 
 # File Gallery
 
@@ -5690,7 +5707,7 @@ await supabase
 
 * Switch to `public: true` and use `.getPublicUrl()` to skip signed URLs for publicly shareable galleries
 * Add `types: [video/*]` to the bucket to accept video uploads
-* See [Storage](/instancez/build/storage/) for the full bucket and provider reference
+* See [Storage](/build/storage/) for the full bucket and provider reference
 
 # Realtime Chat
 
@@ -5815,7 +5832,7 @@ instancez connects to a PostgreSQL server you provide. Version 14 or later is re
 
 Code functions require Node.js
 
-If you plan to use [code functions](/instancez/build/functions/) (`functions:` block in `instancez.yaml`), you’ll need **Node.js 22+** and **npm** installed. instancez checks for `node` at startup and refuses to boot if it’s missing while functions are declared. Everything else (auth, database, storage, RLS) works without them.
+If you plan to use [code functions](/build/functions/) (`functions:` block in `instancez.yaml`), you’ll need **Node.js 22+** and **npm** installed. instancez checks for `node` at startup and refuses to boot if it’s missing while functions are declared. Everything else (auth, database, storage, RLS) works without them.
 
 Install Node.js (which includes npm) from [nodejs.org](https://nodejs.org) or via your system package manager.
 
@@ -5909,7 +5926,7 @@ Delete the binary:
 
 [Section titled “What’s next”](#whats-next)
 
-* [Quick Start](/instancez/quick-start/) — create a project and have an API running in minutes
+* [Quick Start](/quick-start/) — create a project and have an API running in minutes
 
 # Quick Start
 
@@ -5943,7 +5960,7 @@ Delete the binary:
 
   Installs `inz.exe` to `%LOCALAPPDATA%\instancez\bin`. Run in PowerShell 5.1+. Check it works: `inz version`.
 
-Need a manual download or more options? See the [Installation guide](/instancez/install/).
+Need a manual download or more options? See the [Installation guide](/install/).
 
 `inz` sends anonymous usage and error telemetry. Opt out with `inz telemetry disable`. See [Telemetry](/telemetry/).
 
@@ -6019,22 +6036,24 @@ The repo ships an agent skill that teaches coding agents the YAML syntax, RLS pa
 npx skills add instancez/instancez
 ```
 
-See [Coding Agents](/instancez/coding-agents/) for Claude Code plugin install, per-agent flags, and the manual route.
+See [Coding Agents](/coding-agents/) for Claude Code plugin install, per-agent flags, and the manual route.
 
 ## What’s next
 
 [Section titled “What’s next”](#whats-next)
 
-* [Tables / Schema](/instancez/build/schema/) — add tables, columns, and enums
-* [Auth](/instancez/build/auth/) — sign up, sign in, OAuth, MFA
-* [Querying](/instancez/build/querying/) — filters, embeds, pagination, aggregates
-* [Deploy](/instancez/deploy/docker/) — run in production
+* [Tables / Schema](/build/schema/) — add tables, columns, and enums
+* [Auth](/build/auth/) — sign up, sign in, OAuth, MFA
+* [Querying](/build/querying/) — filters, embeds, pagination, aggregates
+* [Deploy](/deploy/docker/) — run in production
 
 # Supabase SDK Compatibility
 
 > Which Supabase client SDK features instancez supports.
 
 instancez implements the Supabase wire protocol. Any official Supabase SDK works against it — with the gaps noted below.
+
+For how this compares with other backends, see [backends that work with supabase-js unchanged](https://instancez.ai/blog/supabase-js-compatible-backends/) and [Supabase alternatives](https://instancez.ai/blog/supabase-alternatives/).
 
 ## supabase-js feature matrix
 
@@ -6043,13 +6062,13 @@ instancez implements the Supabase wire protocol. Any official Supabase SDK works
 | Feature                                            | Status                                 | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | -------------------------------------------------- | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Database — `supabase.from()`**                   | ✅ Full                                 | `select`, `insert`, `update`, `upsert`, `delete`. All PostgREST filter operators (`eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `like`, `ilike`, `is`, `in`, `contains`, `containedBy`, `overlaps`, …). Embeds (`!inner`, `!left`, FK hints, many-to-many through junction tables, 300 `PGRST201` when ambiguous). `order`, `limit`, `offset`, Range-header pagination with PostgREST’s statuses: 206 for a partial counted page, 416 `PGRST103` past the end (`data` and `count` are `null`). `Prefer: return`, `count`, `resolution`, `missing`, `max-affected`, `tx`. `.single()` on insert, upsert, update and delete returns 406 `PGRST116` and rolls back unless exactly one row is affected. Row values serialized like PostgREST (`to_json`), see [Value formats](/build/querying/#value-formats). CSV responses (`Accept: text/csv`). HEAD requests. The secret key can use `.explain()` (text or JSON, with `analyze`, `verbose`, `settings`, `buffers`, `wal`) on reads. The plan runs in a transaction that is always rolled back. Other callers get 406 `PGRST107`. `.explain()` on insert, upsert, update, delete and rpc returns 406 `PGRST107` for every caller, the secret key included, and nothing runs. |
-| **Auth — `supabase.auth.*`**                       | ✅ Full                                 | Email + password, magic link / OTP, anonymous sign-in, session refresh, `updateUser`, `resetPasswordForEmail`, identity linking/unlinking (`linkIdentity` needs the frontend on the API’s origin, see [Auth](/build/auth/)), PKCE.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| **Auth — `supabase.auth.*`**                       | ⚠️ No phone or SMS                     | Email + password, magic link / OTP, anonymous sign-in, session refresh, `updateUser`, `resetPasswordForEmail`, identity linking/unlinking (`linkIdentity` needs the frontend on the API’s origin, see [Auth](/build/auth/)), PKCE.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | **OAuth — `signInWithOAuth`**                      | ⚠️ Google, GitHub and Apple only       | The `provider` field accepts `google`, `github` and `apple`. Other providers return a 400. Apple is configured in YAML only.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | **OAuth — `signInWithIdToken`**                    | ⚠️ Google and Apple only               | Reads `id_token` like GoTrue (`token` also works). Verifies the token against the provider’s keys, with `nonce` (a token that has one needs one in the request, and the reverse). Google compares it raw. Apple compares the claim to the hex SHA-256 of the request nonce. Apple takes several audiences in `client_id` (comma-separated) for iOS bundle IDs.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | **Auth Admin — `supabase.auth.admin.*`**           | ✅ Full                                 | `createUser`, `listUsers` (paginated), `getUserById`, `updateUserById`, `deleteUser`, `inviteUserByEmail`, `generateLink`, `signOut` (user), `deleteFactor`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | **MFA — `supabase.auth.mfa.*`**                    | ⚠️ TOTP only                           | `enroll`, `challenge`, `verify`, `challengeAndVerify`, `unenroll`, `listFactors` and `getAuthenticatorAssuranceLevel` all work for TOTP, with Supabase’s `aal`/`amr` JWT claims. Phone/SMS factors are not supported.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| **Storage — `supabase.storage.*`**                 | ✅ Full                                 | RLS expressions can use `storage.foldername()`, `storage.filename()`, `storage.extension()` and the `owner` / `owner_id` columns. Upload (with `metadata`), download, move, copy, remove (batch and `DELETE /object/<bucket>/<path>`, 403 when RLS denies, 404 when missing, sent as HTTP 400 with the number in the body’s `statusCode`, like Supabase), `list`, `listV2`, `info`, `exists`. Guest (publishable-key) calls run as `anon` under the bucket’s `rls:`, as in Supabase. Public URLs. Signed URLs (download, with the `download` or `transform` option, and upload). `/render/image/{public,authenticated,sign}` serve `transform` URLs. Bucket management (create, update, delete, empty). Image transforms: resize (`cover`, `contain`, `fill`), quality, format (`jpeg`, `png`); WebP and AVIF output are not supported. Transform limits match Supabase: 1-2500px, 25MB and 50MP sources.                                                                                                                                                                                                                                                                                                            |
-| **Edge Functions — `supabase.functions.invoke()`** | ✅ Full                                 | Calls code functions at `/functions/v1/<name>`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| **Storage — `supabase.storage.*`**                 | ⚠️ Buckets are YAML-only               | RLS expressions can use `storage.foldername()`, `storage.filename()`, `storage.extension()` and the `owner` / `owner_id` columns. Upload (with `metadata`), download, move, copy, remove (batch and `DELETE /object/<bucket>/<path>`, 403 when RLS denies, 404 when missing, sent as HTTP 400 with the number in the body’s `statusCode`, like Supabase), `list`, `listV2`, `info`, `exists`. Guest (publishable-key) calls run as `anon` under the bucket’s `rls:`, as in Supabase. Public URLs. Signed URLs (download, with the `download` or `transform` option, and upload). `/render/image/{public,authenticated,sign}` serve `transform` URLs. `listBuckets`, `getBucket` and `emptyBucket` work. `createBucket`, `updateBucket` and `deleteBucket` are not supported: buckets are declared in `instancez.yaml`. See [Bucket operations](/build/storage/#bucket-operations). Image transforms: resize (`cover`, `contain`, `fill`), quality, format (`jpeg`, `png`); WebP and AVIF output are not supported. Transform limits match Supabase: 1-2500px, 25MB and 50MP sources.                                                                                                                                 |
+| **Edge Functions — `supabase.functions.invoke()`** | ⚠️ Node.js, not Deno                   | Calls code functions at `/functions/v1/<name>`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | **RPC — `supabase.rpc()`**                         | ✅ Full                                 | Calls SQL functions declared under `rpc:` in `instancez.yaml`. setof results take filters, embeds and aggregates like tables.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | **Type generation — `supabase gen types`**         | ⚠️ TypeScript only, differences listed | `inz gen types` writes a `Database` type and `Constants` for `createClient<Database>()` from the yaml, with no database needed. See [TypeScript types](/build/types/).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | **Realtime — `supabase.channel()`**                | ⚠️ Supported, differences listed       | See the [Realtime](#realtime) matrix below.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
@@ -6143,7 +6162,7 @@ const { id, upload_url } = await fetch('/storage/avatars/sign', {
 await fetch(upload_url, { method: 'PUT', headers: { 'Content-Type': file.type }, body: file })
 ```
 
-Uploads through `supabase.storage.upload()` are proxied and capped at about 4.5MB on Instancez Cloud. This direct flow is the way past that cap. See [Storage](/instancez/build/storage/#choosing-an-upload-method) for the full spec.
+Uploads through `supabase.storage.upload()` are proxied and capped at about 4.5MB on Instancez Cloud. This direct flow is the way past that cap. See [Storage](/build/storage/#choosing-an-upload-method) for the full spec.
 
 The integration test suite runs `@supabase/supabase-js` against a live instancez instance on every commit. If you find a gap, [open an issue](https://github.com/instancez/instancez/issues).
 

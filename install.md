@@ -4,7 +4,7 @@ The `inz` CLI is a single binary — no runtime dependencies, no package manager
 
 **Requires Postgres 14+:** instancez connects to a PostgreSQL server you provide. Version 14 or later is required. Older versions are untested and some migrations will fail on them. Any standard Postgres works, whether it's a local install or a managed service like Neon or RDS.
 
-**Code functions require Node.js:** If you plan to use [code functions](/instancez/build/functions/) (`functions:` block in `instancez.yaml`), you'll need **Node.js 22+** and **npm** installed. instancez checks for `node` at startup and refuses to boot if it's missing while functions are declared. Everything else (auth, database, storage, RLS) works without them.
+**Code functions require Node.js:** If you plan to use [code functions](/build/functions/) (`functions:` block in `instancez.yaml`), you'll need **Node.js 22+** and **npm** installed. instancez checks for `node` at startup and refuses to boot if it's missing while functions are declared. Everything else (auth, database, storage, RLS) works without them.
 
 Install Node.js (which includes npm) from [nodejs.org](https://nodejs.org) or via your system package manager.
 
@@ -70,4 +70,4 @@ Delete the binary:
   ```
   ## What's next
 
-- [Quick Start](/instancez/quick-start/) — create a project and have an API running in minutes
+- [Quick Start](/quick-start/) — create a project and have an API running in minutes
